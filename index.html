@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Recetario">
+<meta name="theme-color" content="#181614">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<title>Recetario</title>
+<style>
+  body { margin: 0; padding: calc(24px + env(safe-area-inset-top)) 24px 24px; background: #181614; color: #fff; font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 26rem; margin: auto; }
+  input, button { box-sizing: border-box; width: 100%; margin: 6px 0; padding: 12px; border-radius: 10px; border: 1px solid #777; font: inherit; }
+  input { background: #26231f; color: #fff; text-transform: uppercase; }
+  button { background: #e0a43a; color: #181614; border: 0; font-weight: 600; }
+  #numero { font-size: 22px; font-weight: 700; user-select: all; -webkit-user-select: all; }
+  #error { color: #ff9a8a; }
+</style>
+</head>
+<body>
+<main>
+  <p id="cargando">Cargando…</p>
+  <section id="instalar" hidden>
+    <h1>Instalá el recetario</h1>
+    <p>1. Abrí esta página en <b>Safari</b>.<br>2. Tocá <b>Compartir</b> y después <b>Agregar a inicio</b>.<br>3. Abrí el recetario desde su ícono y activalo ahí.</p>
+  </section>
+  <section id="activar" hidden>
+    <h1>Activar el recetario</h1>
+    <p>Se activa una sola vez en cada teléfono.</p>
+    <p>1. Mandale este número a quien te pasó la app.<br>2. Pegá acá el código que te responda.</p>
+    <p id="numero"></p>
+    <button type="button" id="enviar">Enviar mi número</button>
+    <form>
+      <input id="codigo" placeholder="Código de activación" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button>Activar</button>
+    </form>
+    <p id="error" role="alert"></p>
+  </section>
+</main>
+<script src="candado.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const mostrar = id => { $("#cargando").hidden = true; $(id).hidden = false; };
+const entrar = () => location.replace("app.html" + location.hash);
+// En iPhone el ícono y Safari guardan cosas por separado: se activa solo desde el ícono.
+const esIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const enIcono = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+
+async function telefono() {
+  let id = await leerDato("telefono");
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    await guardarDato("telefono", id);
+  }
+  return id;
+}
+
+(async () => {
+  if (esIOS && !enIcono) return mostrar("#instalar");
+  await navigator.serviceWorker.register("sw.js");
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller)
+    await new Promise(r => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }));
+  navigator.storage?.persist?.();
+  const id = await telefono();
+  // Ya activado: entra directo, también sin internet (la clave la comprobó al activar).
+  if (await leerDato("codigo")) return entrar();
+  const visible = id.match(/.{1,4}/g).join("-");
+  $("#numero").textContent = visible;
+  $("#enviar").onclick = () => {
+    const texto = "Hola, quiero activar el recetario. Mi número de teléfono es: " + visible;
+    if (navigator.share) navigator.share({ text: texto }).catch(() => { /* se canceló */ });
+    else navigator.clipboard.writeText(texto).then(() => { $("#enviar").textContent = "✓ Mensaje copiado"; });
+  };
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    $("#error").textContent = "";
+    try {
+      if (!await claveSiSirve(id, $("#codigo").value)) {
+        $("#error").textContent = "Ese código no es para este teléfono. Revisalo o pedí otro.";
+        return;
+      }
+      await guardarDato("codigo", $("#codigo").value);
+      entrar();
+    } catch {
+      $("#error").textContent = "No se pudo comprobar. Revisá la conexión a internet y probá de nuevo.";
+    }
+  };
+  mostrar("#activar");
+})().catch(() => { $("#cargando").textContent = "No se pudo abrir. Revisá la conexión a internet y volvé a entrar."; });
+</script>
+</body>
+</html>
